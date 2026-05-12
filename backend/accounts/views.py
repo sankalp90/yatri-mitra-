@@ -31,7 +31,9 @@ class SignupView(APIView):
             user = serializer.save()
             refresh = RefreshToken.for_user(user)
             return Response({
-                'token': str(refresh.access_token),
+                'token': str(refresh.access_token),  # Backward compatibility for existing frontend.
+                'access': str(refresh.access_token),
+                'refresh': str(refresh),
                 'user': UserSerializer(user).data
             }, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
@@ -68,7 +70,9 @@ def google_auth_view(request):
     refresh = RefreshToken.for_user(user)
     return Response(
         {
-            'token': str(refresh.access_token),
+            'token': str(refresh.access_token),  # Backward compatibility for existing frontend.
+            'access': str(refresh.access_token),
+            'refresh': str(refresh),
             'user': UserSerializer(user).data,
         },
         status=status.HTTP_200_OK,

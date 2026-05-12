@@ -1,45 +1,17 @@
-import { apiConfig, buildAuthHeaders } from "./apiClient";
-import { getStoredToken } from "./authService";
+import { authenticatedRequest } from "./authService";
 
 const request = async (path, options = {}) => {
-  const token = getStoredToken();
-  const response = await fetch(`${apiConfig.baseUrl}${path}`, {
-    ...options,
-    headers: {
-      ...buildAuthHeaders(token),
-      ...(options.headers || {}),
-    },
-  });
-
-  let data = null;
   try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    const message =
-      (typeof data?.detail === "string" && data.detail) ||
-      (Array.isArray(data?.non_field_errors) && data.non_field_errors[0]) ||
-      (data && typeof data === "object"
-        ? Object.values(data).find((value) => Array.isArray(value) && value.length > 0)?.[0]
-        : null) ||
-      "Booking request failed.";
-
-    const error = new Error(message);
-    error.status = response.status;
-    error.responseData = data;
-    if (Array.isArray(data?.failed_bookings)) {
-      error.failed_bookings = data.failed_bookings;
+    return await authenticatedRequest(path, options);
+  } catch (error) {
+    if (error.responseData && Array.isArray(error.responseData.failed_bookings)) {
+      error.failed_bookings = error.responseData.failed_bookings;
     }
-    if (typeof data?.retryable === "boolean") {
-      error.retryable = data.retryable;
+    if (error.responseData && typeof error.responseData.retryable === "boolean") {
+      error.retryable = error.responseData.retryable;
     }
     throw error;
   }
-
-  return data;
 };
 
 const normalizeBooking = (booking) => ({
@@ -67,9 +39,26 @@ const toNumericStationId = (stationId) => {
   return normalizeSafeInt(stationId);
 };
 
+const DEFAULT_IMPORT_COORDS = { lat: 28.6139, lng: 77.209 };
+
+const pickCoordinate = (snapshot, axis) => {
+  if (!snapshot || typeof snapshot !== "object") return undefined;
+  const loc = snapshot.location;
+  const raw =
+    axis === "lat"
+      ? snapshot.lat ?? snapshot.latitude ?? loc?.lat
+      : snapshot.lng ?? snapshot.longitude ?? loc?.lng;
+  if (raw === null || raw === undefined || raw === "") return undefined;
+  const n = Number(raw);
+  return Number.isFinite(n) ? n : undefined;
+};
+
 const importStation = async (stationSnapshot, stationId) => {
   const numericStationId = toNumericStationId(stationId);
   if (!stationSnapshot) return numericStationId;
+
+  const latitude = pickCoordinate(stationSnapshot, "lat") ?? DEFAULT_IMPORT_COORDS.lat;
+  const longitude = pickCoordinate(stationSnapshot, "lng") ?? DEFAULT_IMPORT_COORDS.lng;
 
   const imported = await request("/stations/import/", {
     method: "POST",
@@ -77,8 +66,8 @@ const importStation = async (stationSnapshot, stationId) => {
       id: numericStationId,
       name: stationSnapshot.name,
       city: stationSnapshot.city || "Unknown",
-      latitude: stationSnapshot.lat ?? stationSnapshot.latitude,
-      longitude: stationSnapshot.lng ?? stationSnapshot.longitude,
+      latitude,
+      longitude,
       total_slots: stationSnapshot.totalSlots || stationSnapshot.connectors || 6,
       available_slots: stationSnapshot.availableSlots || stationSnapshot.available_slots || 3,
       charger_types: stationSnapshot.chargerTypes || ["CCS2"],

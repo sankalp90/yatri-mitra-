@@ -17,9 +17,11 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 from dashboard.views import recommendations_view
+from rest_framework_simplejwt.views import TokenRefreshView
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/auth/', include('accounts.urls', namespace='accounts')),
     path('api/stations/', include('stations.urls', namespace='stations')),
     path('api/bookings/', include('bookings.urls', namespace='bookings')),

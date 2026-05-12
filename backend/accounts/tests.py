@@ -1,8 +1,8 @@
-from django.test import TestCase
 from rest_framework.test import APITestCase
 from rest_framework import status
 from django.urls import reverse
 from datetime import date, timedelta
+from rest_framework_simplejwt.tokens import AccessToken
 
 from accounts.models import User
 from stations.models import EVStation
@@ -26,6 +26,7 @@ class AuthAPITestCase(APITestCase):
         self.signup_url = reverse('accounts:signup')
         self.login_url = reverse('accounts:login')
         self.me_url = reverse('accounts:me')
+        self.refresh_url = reverse('token_refresh')
 
     def test_signup_valid_data(self):
         """Test successful user registration"""
@@ -88,6 +89,8 @@ class AuthAPITestCase(APITestCase):
         # Expected Response
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('token', response.data)
+        self.assertIn('access', response.data)
+        self.assertIn('refresh', response.data)
         self.assertIn('user', response.data)
         self.assertEqual(response.data['user']['name'], 'Test User')
         self.assertEqual(response.data['user']['email'], 'test@example.com')
@@ -191,6 +194,58 @@ class AuthAPITestCase(APITestCase):
         self.assertEqual(self.user.name, 'Updated Test User')
         self.assertEqual(self.user.city, 'Indore')
         self.assertEqual(self.user.vehicleModel, 'Updated Model')
+
+    def test_refresh_with_valid_refresh_token(self):
+        response = self.client.post(
+            self.login_url,
+            {'email': 'test@example.com', 'password': 'testpass123'},
+            format='json',
+        )
+        refresh = response.data['refresh']
+
+        refresh_response = self.client.post(self.refresh_url, {'refresh': refresh}, format='json')
+        self.assertEqual(refresh_response.status_code, status.HTTP_200_OK)
+        self.assertIn('access', refresh_response.data)
+
+    def test_refresh_rejects_access_token(self):
+        response = self.client.post(
+            self.login_url,
+            {'email': 'test@example.com', 'password': 'testpass123'},
+            format='json',
+        )
+        access = response.data['access']
+
+        refresh_response = self.client.post(self.refresh_url, {'refresh': access}, format='json')
+        self.assertEqual(refresh_response.status_code, status.HTTP_401_UNAUTHORIZED)
+        self.assertIn('detail', refresh_response.data)
+
+    def test_expired_access_token_returns_401(self):
+        expired_token = AccessToken.for_user(self.user)
+        expired_token.set_exp(lifetime=timedelta(seconds=-1))
+        token = str(expired_token)
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {token}")
+        response = self.client.get(self.me_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_invalid_malformed_token_returns_401(self):
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer malformed.invalid.token")
+        response = self.client.get(self.me_url)
+        self.assertEqual(response.status_code, status.HTTP_401_UNAUTHORIZED)
+
+    def test_refresh_rotation_blacklists_old_refresh(self):
+        response = self.client.post(
+            self.login_url,
+            {'email': 'test@example.com', 'password': 'testpass123'},
+            format='json',
+        )
+        old_refresh = response.data['refresh']
+
+        first_refresh = self.client.post(self.refresh_url, {'refresh': old_refresh}, format='json')
+        self.assertEqual(first_refresh.status_code, status.HTTP_200_OK)
+        self.assertIn('refresh', first_refresh.data)
+
+        second_refresh = self.client.post(self.refresh_url, {'refresh': old_refresh}, format='json')
+        self.assertEqual(second_refresh.status_code, status.HTTP_401_UNAUTHORIZED)
 
 
 class UserLifecycleAPITestCase(APITestCase):

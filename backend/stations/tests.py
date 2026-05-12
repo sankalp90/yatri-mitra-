@@ -247,6 +247,20 @@ class StationAPITestCase(APITestCase):
         missing_station = next(item for item in response.data if item["station_id"] == 999999)
         self.assertEqual(missing_station["available_slots"], [])
 
+    def test_bulk_availability_midday_eta_returns_slots(self):
+        """Midday ETAs must overlap slot windows (historically noon to 4 PM had none)."""
+        url = reverse("stations:stations-bulk-availability")
+        payload = {
+            "station_ids": [self.station1.id],
+            "estimated_arrival_times": ["2026-06-15T13:30:00"],
+            "window_minutes": 60,
+        }
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        slots = response.data[0]["available_slots"]
+        labels = {s["label"] for s in slots}
+        self.assertTrue(any("12:00 PM" in lab or "01:00 PM" in lab for lab in labels))
+
     def test_bulk_availability_rejects_bad_payload(self):
         url = reverse('stations:stations-bulk-availability')
         response = self.client.post(

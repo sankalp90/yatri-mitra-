@@ -24,6 +24,11 @@ SLOT_WINDOWS = [
     ("09:00 - 10:00", time(9, 0), time(10, 0)),
     ("10:00 - 11:00", time(10, 0), time(11, 0)),
     ("11:00 - 12:00", time(11, 0), time(12, 0)),
+    # Midday windows were missing; ETAs between noon and 4 PM matched no slot and showed empty dropdowns.
+    ("12:00 PM - 01:00 PM", time(12, 0), time(13, 0)),
+    ("01:00 PM - 02:00 PM", time(13, 0), time(14, 0)),
+    ("02:00 PM - 03:00 PM", time(14, 0), time(15, 0)),
+    ("03:00 PM - 04:00 PM", time(15, 0), time(16, 0)),
     ("04:00 - 05:00 PM", time(16, 0), time(17, 0)),
     ("05:00 - 06:00 PM", time(17, 0), time(18, 0)),
     ("06:00 - 07:00 PM", time(18, 0), time(19, 0)),
@@ -472,6 +477,16 @@ def bulk_station_availability(request):
             if not in_window or label in booked_for_station:
                 continue
             available.append({"id": label, "label": label})
+
+        # If nothing overlaps the ETA window (late night / early morning, or all nearby slots taken),
+        # still return two bookable options so route suggested stops are usable.
+        if not available:
+            for label, _, _ in SLOT_WINDOWS:
+                if label in booked_for_station:
+                    continue
+                available.append({"id": label, "label": label})
+                if len(available) >= 2:
+                    break
 
         results.append({"station_id": station_id, "available_slots": available})
 

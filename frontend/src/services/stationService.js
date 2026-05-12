@@ -1,5 +1,4 @@
-import { apiConfig, buildAuthHeaders } from "./apiClient";
-import { getStoredToken } from "./authService";
+import { authenticatedRequest } from "./authService";
 import { getOpenChargeStationById, getOpenChargeStations } from "./openChargeService";
 import { getDistanceKm, getRecommendationReason, getStationFitScore } from "../utils/geo";
 
@@ -10,30 +9,7 @@ export const defaultUserLocation = {
 };
 
 const request = async (path, options = {}) => {
-  const token = getStoredToken();
-  const response = await fetch(`${apiConfig.baseUrl}${path}`, {
-    ...options,
-    headers: {
-      ...buildAuthHeaders(token),
-      ...(options.headers || {}),
-    },
-  });
-
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    if (typeof data?.detail === "string") {
-      throw new Error(data.detail);
-    }
-    throw new Error("Unable to fetch stations data.");
-  }
-
-  return data;
+  return authenticatedRequest(path, options);
 };
 
 const getAvailability = (station) => {
